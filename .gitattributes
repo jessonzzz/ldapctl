@@ -1,0 +1,8 @@
+# Keep the repository normalised to LF regardless of the contributor's OS.
+# Without this a Windows clone turns the Makefile and shell snippets into CRLF.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary

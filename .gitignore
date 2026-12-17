@@ -1,0 +1,20 @@
+# build output
+/dist/
+/ldapctl
+ldapctl.exe
+
+# local configs and secrets
+*.conf
+!examples/*.conf
+!testdata/*.conf
+ldap-init.txt
+ldapctl-export-*.json
+*.log
+*.bak
+.env
+
+# editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

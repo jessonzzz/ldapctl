@@ -1,0 +1,50 @@
+version: 2
+
+project_name: ldapctl
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: ldapctl
+    main: ./cmd/ldapctl
+    binary: ldapctl
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: default
+    formats: [tar.gz]
+    wrap_in_directory: true
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - README.md
+      - examples/ldapctl.conf
+      - docs/*
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^文档:"
+      - "^测试:"
+      - "^杂项:"
+
+release:
+  draft: false
+  prerelease: auto
