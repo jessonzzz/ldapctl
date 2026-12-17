@@ -1,0 +1,119 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (go ${{ matrix.go }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.26", "1.27"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache: true
+
+      - name: verify modules
+        run: |
+          go mod tidy
+          git diff --exit-code go.mod go.sum
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test -race ./...
+
+      - name: static build
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/ldapctl ./cmd/ldapctl
+
+      - name: smoke test the binary
+        run: |
+          /tmp/ldapctl --version
+          /tmp/ldapctl --help
+
+  vulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: true
+
+      - name: install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+
+      - name: scan
+        run: govulncheck ./...
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    # Non-blocking until the first release has settled the linter baseline.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+
+  integration:
+    name: integration (real slapd)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+          cache: true
+
+      - name: install and start slapd
+        run: |
+          echo "slapd shared/organization string Example" | sudo debconf-set-selections
+          echo "slapd slapd/domain string example.local" | sudo debconf-set-selections
+          echo "slapd slapd/password1 password adminpass" | sudo debconf-set-selections
+          echo "slapd slapd/password2 password adminpass" | sudo debconf-set-selections
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq slapd ldap-utils
+          sudo systemctl restart slapd
+          for i in $(seq 1 30); do
+            if ldapsearch -x -H ldap://127.0.0.1:389 -b dc=example,dc=local -s base >/dev/null 2>&1; then
+              echo "slapd is up after ${i} attempts"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "slapd did not come up on 389"
+          sudo systemctl status slapd --no-pager || true
+          exit 1
+
+      - name: resolve modules
+        run: go mod tidy
+
+      - name: lifecycle tests
+        env:
+          LDAPCTL_TEST_URI: ldap://127.0.0.1:389
+          LDAPCTL_TEST_BIND_DN: cn=admin,dc=example,dc=local
+          LDAPCTL_TEST_BIND_PASS: adminpass
+        run: go test ./internal/account/ -run Integration -v
